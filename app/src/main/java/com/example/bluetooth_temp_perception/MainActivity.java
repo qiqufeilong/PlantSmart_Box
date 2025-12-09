@@ -32,11 +32,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.widget.Button;
+import android.widget.Toast;
+import androidx.camera.view.PreviewView;
+import androidx.core.app.ActivityCompat;
+
 public class MainActivity extends AppCompatActivity {
     // SPP协议固定UUID（蓝牙串口）
     private static final UUID UUID_SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private static final int REQUEST_DEVICE_LIST = 1001;
     private static final int PERMISSION_REQUEST_CODE = 1000;
+
+    private CameraUtils cameraUtils;
+    private PreviewView previewView;
+    private Button takePhotoBtn;
+    private static final int REQUEST_CAMERA_PERMISSION = 2000;
 
     // UI控件
     private TextView tvTemp, tvHumidity, tvStatus;
@@ -72,7 +85,50 @@ public class MainActivity extends AppCompatActivity {
 
         // 检查蓝牙+权限
         checkBluetoothAndPermissions();
+        // 初始化相机相关控件
+        previewView = findViewById(R.id.previewView);
+        takePhotoBtn = findViewById(R.id.btn_take_photo);
+
+        // 初始化相机工具类
+        cameraUtils = new CameraUtils(this);
+
+        // 检查相机权限并初始化相机
+        checkCameraPermission();
+
+        // 设置拍照按钮点击事件
+        takePhotoBtn.setOnClickListener(v -> takePhoto());
     }
+
+    // 检查相机权限
+    private void checkCameraPermission() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.CAMERA},
+                    REQUEST_CAMERA_PERMISSION);
+        } else {
+            cameraUtils.startCamera(previewView);
+        }
+    }
+
+
+
+    // 拍照功能
+    private void takePhoto() {
+        cameraUtils.takePhoto(new CameraUtils.PhotoCallback() {
+            @Override
+            public void onPhotoSaved(Uri uri) {
+                Toast.makeText(MainActivity.this, "照片已保存: " + uri, Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+
 
     /**
      * 初始化曲线图（美化版）
@@ -433,6 +489,13 @@ public class MainActivity extends AppCompatActivity {
                 finish();
             }
         }
+        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                cameraUtils.startCamera(previewView);
+            } else {
+                Toast.makeText(this, "需要相机权限才能使用拍照功能", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     /**
@@ -447,6 +510,9 @@ public class MainActivity extends AppCompatActivity {
             }
             if (bluetoothSocket != null) {
                 bluetoothSocket.close();
+            }
+            if (cameraUtils != null) {
+                cameraUtils.release();
             }
         } catch (IOException e) {
             e.printStackTrace();

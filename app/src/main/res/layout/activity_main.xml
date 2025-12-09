@@ -7,7 +7,7 @@
     android:padding="16dp"
     tools:context=".MainActivity">
 
-    <!-- 温湿度数值显示 -->
+    <!-- 原有温湿度显示 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -31,6 +31,22 @@
             android:textSize="24sp"
             android:textColor="#4CAF50" />
     </LinearLayout>
+
+    <!-- 相机预览区域 -->
+    <androidx.camera.view.PreviewView
+        android:id="@+id/previewView"
+        android:layout_width="match_parent"
+        android:layout_height="160dp"
+        android:layout_marginTop="16dp"/>
+
+    <!-- 拍照按钮 -->
+    <Button
+        android:id="@+id/btn_take_photo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="拍照"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"/>
 
     <!-- 实时曲线图 -->
     <com.github.mikephil.charting.charts.LineChart
