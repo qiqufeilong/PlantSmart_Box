@@ -48,4 +48,13 @@ dependencies {
     // CameraX View class
     implementation "androidx.camera:camera-view:$camerax_version"
     implementation "androidx.camera:camera-video:$camerax_version"
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+    annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
+
+    // 新增：网络请求
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // 新增：JSON解析
+    implementation 'com.google.code.gson:gson:2.10.1'
+    // 新增：Base64编码
+    implementation 'androidx.core:core-ktx:1.12.0'
 }

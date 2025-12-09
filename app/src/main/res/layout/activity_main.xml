@@ -7,7 +7,7 @@
     android:padding="16dp"
     tools:context=".MainActivity">
 
-    <!-- 原有温湿度显示 -->
+    <!-- 温湿度显示 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -32,21 +32,48 @@
             android:textColor="#4CAF50" />
     </LinearLayout>
 
-    <!-- 相机预览区域 -->
-    <androidx.camera.view.PreviewView
-        android:id="@+id/previewView"
-        android:layout_width="match_parent"
-        android:layout_height="160dp"
-        android:layout_marginTop="16dp"/>
+    <!-- 图片预览区域 -->
 
-    <!-- 拍照按钮 -->
-    <Button
-        android:id="@+id/btn_take_photo"
-        android:layout_width="wrap_content"
+    <!-- 按钮区域 -->
+    <ImageView
+        android:id="@+id/iv_preview"
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:layout_marginTop="16dp"
+        android:background="#E0E0E0"
+        android:contentDescription="图片预览"
+        android:scaleType="centerCrop" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="拍照"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="8dp"/>
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:spacing="16dp"
+        android:layout_marginTop="12dp">
+
+        <Button
+            android:id="@+id/btn_take_photo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="选择图片"/>
+
+        <Button
+            android:id="@+id/btn_recognize_plant"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="识别植物"/>
+    </LinearLayout>
+
+    <!-- 植物识别结果显示 -->
+    <TextView
+        android:id="@+id/tv_plant_result"
+        android:layout_width="match_parent"
+        android:layout_height="100dp"
+        android:layout_marginTop="16dp"
+        android:textSize="16sp"
+        android:lineSpacingExtra="4dp"
+        android:textColor="#333333"/>
 
     <!-- 实时曲线图 -->
     <com.github.mikephil.charting.charts.LineChart

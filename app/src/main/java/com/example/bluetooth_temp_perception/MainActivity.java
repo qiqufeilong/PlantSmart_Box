@@ -6,18 +6,27 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.Log;
+import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
+import com.bumptech.glide.Glide;
 import com.github.mikephil.charting.charts.LineChart;
 import com.github.mikephil.charting.components.Description;
 import com.github.mikephil.charting.components.XAxis;
@@ -32,24 +41,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.widget.Button;
-import android.widget.Toast;
-import androidx.camera.view.PreviewView;
-import androidx.core.app.ActivityCompat;
-
 public class MainActivity extends AppCompatActivity {
     // SPP协议固定UUID（蓝牙串口）
     private static final UUID UUID_SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private static final int REQUEST_DEVICE_LIST = 1001;
     private static final int PERMISSION_REQUEST_CODE = 1000;
 
+    // 相机/相册相关
     private CameraUtils cameraUtils;
-    private PreviewView previewView;
-    private Button takePhotoBtn;
+    private ImageView ivPreview;
+    private Button selectImageBtn;
+    // 权限请求码
     private static final int REQUEST_CAMERA_PERMISSION = 2000;
+    private static final int REQUEST_STORAGE_PERMISSION = 2001;
+    private static final int PICK_IMAGE_FROM_ALBUM = 3000;
+    // 整合所有需要的存储权限
+    private static final String[] STORAGE_PERMISSIONS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ? new String[]{Manifest.permission.READ_MEDIA_IMAGES}
+            : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE};
 
     // UI控件
     private TextView tvTemp, tvHumidity, tvStatus;
@@ -67,7 +77,7 @@ public class MainActivity extends AppCompatActivity {
     private List<Entry> tempEntries = new ArrayList<>();
     private List<Entry> humidityEntries = new ArrayList<>();
     private float xValue = 0f;
-    private static final int MAX_POINTS = 50; // 最多显示50个数据点
+    private static final int MAX_POINTS = 50;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,46 +89,128 @@ public class MainActivity extends AppCompatActivity {
         tvHumidity = findViewById(R.id.tv_humidity);
         tvStatus = findViewById(R.id.tv_status);
         chart = findViewById(R.id.chart);
+        ivPreview = findViewById(R.id.iv_preview);
+        selectImageBtn = findViewById(R.id.btn_take_photo);
 
         // 初始化图表
         initChart();
 
-        // 检查蓝牙+权限
+        // 先检查蓝牙权限，再初始化图片相关功能
         checkBluetoothAndPermissions();
-        // 初始化相机相关控件
-        previewView = findViewById(R.id.previewView);
-        takePhotoBtn = findViewById(R.id.btn_take_photo);
 
         // 初始化相机工具类
         cameraUtils = new CameraUtils(this);
 
-        // 检查相机权限并初始化相机
-        checkCameraPermission();
+        // 检查并申请图片相关权限（相机+存储）
+        checkImagePermissions();
 
-        // 设置拍照按钮点击事件
-        takePhotoBtn.setOnClickListener(v -> takePhoto());
+        // 设置选择图片按钮点击事件
+        selectImageBtn.setOnClickListener(v -> showImageSelectDialog());
     }
 
-    // 检查相机权限
-    private void checkCameraPermission() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+    /**
+     * 检查图片相关权限（相机+存储）
+     */
+    private void checkImagePermissions() {
+        // 检查相机权限
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this,
                     new String[]{Manifest.permission.CAMERA},
                     REQUEST_CAMERA_PERMISSION);
-        } else {
-            cameraUtils.startCamera(previewView);
+        }
+
+        // 检查存储权限
+        boolean storagePermissionGranted = true;
+        for (String perm : STORAGE_PERMISSIONS) {
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                storagePermissionGranted = false;
+                break;
+            }
+        }
+        if (!storagePermissionGranted) {
+            ActivityCompat.requestPermissions(this, STORAGE_PERMISSIONS, REQUEST_STORAGE_PERMISSION);
         }
     }
 
+    /**
+     * 弹出选择弹窗：拍照 / 从相册选取
+     */
+    private void showImageSelectDialog() {
+        // 先检查存储权限
+        boolean hasStoragePermission = true;
+        for (String perm : STORAGE_PERMISSIONS) {
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                hasStoragePermission = false;
+                break;
+            }
+        }
 
+        if (!hasStoragePermission) {
+            // 引导用户开启存储权限
+            new AlertDialog.Builder(this)
+                    .setTitle("需要存储权限")
+                    .setMessage("访问相册和保存照片需要存储权限，请授予权限")
+                    .setPositiveButton("去开启", (dialog, which) -> {
+                        ActivityCompat.requestPermissions(this, STORAGE_PERMISSIONS, REQUEST_STORAGE_PERMISSION);
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+
+        // 权限已授予，显示选择弹窗
+        new AlertDialog.Builder(this)
+                .setTitle("选择图片方式")
+                .setItems(new String[]{"拍照", "从相册选取"}, (dialog, which) -> {
+                    if (which == 0) {
+                        // 检查相机权限
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(this,
+                                    new String[]{Manifest.permission.CAMERA},
+                                    REQUEST_CAMERA_PERMISSION);
+                            return;
+                        }
+                        // 检查相机是否准备好
+                        if (cameraUtils != null && cameraUtils.isCameraReady()) {
+                            takePhoto();
+                        } else {
+                            Toast.makeText(this, "相机正在初始化，请稍等", Toast.LENGTH_SHORT).show();
+                            // 延迟重试
+                            new Handler().postDelayed(() -> {
+                                if (cameraUtils.isCameraReady()) {
+                                    takePhoto();
+                                } else {
+                                    Toast.makeText(this, "相机初始化失败，无法拍照", Toast.LENGTH_SHORT).show();
+                                }
+                            }, 1000);
+                        }
+                    } else {
+                        openAlbum();
+                    }
+                })
+                .setCancelable(true)
+                .show();
+    }
+
+    /**
+     * 打开系统相册（修复：添加Intent Flag）
+     */
+    private void openAlbum() {
+        Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); // 授予临时读取权限
+        startActivityForResult(intent, PICK_IMAGE_FROM_ALBUM);
+    }
 
     // 拍照功能
     private void takePhoto() {
         cameraUtils.takePhoto(new CameraUtils.PhotoCallback() {
             @Override
             public void onPhotoSaved(Uri uri) {
-                Toast.makeText(MainActivity.this, "照片已保存: " + uri, Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "照片已保存", Toast.LENGTH_SHORT).show();
+                handleSelectedImage(uri);
             }
 
             @Override
@@ -128,45 +220,53 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * 统一处理选中的图片
+     */
+    private void handleSelectedImage(Uri imageUri) {
+        Log.d("ImageSelect", "选中的图片Uri: " + imageUri);
+        Toast.makeText(this, "已选择图片", Toast.LENGTH_SHORT).show();
 
+        // 修复：添加错误处理
+        Glide.with(this)
+                .load(imageUri)
+                .centerCrop()
+                .error(android.R.drawable.ic_menu_gallery) // 加载失败显示默认图片
+                .into(ivPreview);
+    }
 
     /**
-     * 初始化曲线图（美化版）
+     * 初始化曲线图（原有逻辑保留）
      */
     private void initChart() {
-        // 基础配置
         chart.setTouchEnabled(true);
         chart.setDragEnabled(true);
         chart.setScaleEnabled(true);
         chart.setPinchZoom(true);
         chart.setDoubleTapToZoomEnabled(true);
-        chart.setDrawGridBackground(false); // 关闭网格背景
+        chart.setDrawGridBackground(false);
 
-        // 描述文本
         Description description = new Description();
         description.setText("温湿度实时曲线");
         description.setTextSize(12f);
         chart.setDescription(description);
 
-        // X轴配置
         XAxis xAxis = chart.getXAxis();
         xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
-        xAxis.setDrawGridLines(false); // 关闭X轴网格线
-        xAxis.setGranularity(1f); // 刻度间隔为1
+        xAxis.setDrawGridLines(false);
+        xAxis.setGranularity(1f);
         xAxis.setTextSize(10f);
         xAxis.setAxisMinimum(0f);
-        xAxis.setAxisMaximum(MAX_POINTS); // 固定显示50个数据点
+        xAxis.setAxisMaximum(MAX_POINTS);
 
-        // Y轴配置（左侧）
         com.github.mikephil.charting.components.YAxis leftAxis = chart.getAxisLeft();
         leftAxis.setDrawGridLines(true);
-        leftAxis.setGridColor(0x33000000); // 浅灰色网格线
+        leftAxis.setGridColor(0x33000000);
         leftAxis.setAxisMinimum(0f);
         leftAxis.setAxisMaximum(100f);
         leftAxis.setTextSize(10f);
-        chart.getAxisRight().setEnabled(false); // 关闭右侧Y轴
+        chart.getAxisRight().setEnabled(false);
 
-        // 图例配置
         chart.getLegend().setEnabled(true);
         chart.getLegend().setTextSize(12f);
         chart.getLegend().setVerticalAlignment(com.github.mikephil.charting.components.Legend.LegendVerticalAlignment.TOP);
@@ -174,31 +274,28 @@ public class MainActivity extends AppCompatActivity {
         chart.getLegend().setOrientation(com.github.mikephil.charting.components.Legend.LegendOrientation.HORIZONTAL);
         chart.getLegend().setDrawInside(false);
 
-        // 温度曲线配置（红色平滑曲线）
         LineDataSet tempSet = new LineDataSet(tempEntries, "温度(℃)");
-        tempSet.setColor(0xFFFF5252); // 亮红色
+        tempSet.setColor(0xFFFF5252);
         tempSet.setLineWidth(2.5f);
         tempSet.setDrawValues(false);
-        tempSet.setDrawCircles(true); // 显示数据点
+        tempSet.setDrawCircles(true);
         tempSet.setCircleColor(0xFFFF5252);
         tempSet.setCircleRadius(3f);
         tempSet.setCircleHoleRadius(1.5f);
-        tempSet.setMode(LineDataSet.Mode.CUBIC_BEZIER); // 平滑曲线
-        tempSet.setCubicIntensity(0.2f); // 平滑程度
+        tempSet.setMode(LineDataSet.Mode.CUBIC_BEZIER);
+        tempSet.setCubicIntensity(0.2f);
 
-        // 湿度曲线配置（绿色平滑曲线）
         LineDataSet humiditySet = new LineDataSet(humidityEntries, "湿度(%)");
-        humiditySet.setColor(0xFF4CAF50); // 亮绿色
+        humiditySet.setColor(0xFF4CAF50);
         humiditySet.setLineWidth(2.5f);
         humiditySet.setDrawValues(false);
-        humiditySet.setDrawCircles(true); // 显示数据点
+        humiditySet.setDrawCircles(true);
         humiditySet.setCircleColor(0xFF4CAF50);
         humiditySet.setCircleRadius(3f);
         humiditySet.setCircleHoleRadius(1.5f);
-        humiditySet.setMode(LineDataSet.Mode.CUBIC_BEZIER); // 平滑曲线
-        humiditySet.setCubicIntensity(0.2f); // 平滑程度
+        humiditySet.setMode(LineDataSet.Mode.CUBIC_BEZIER);
+        humiditySet.setCubicIntensity(0.2f);
 
-        // 绑定数据
         List<ILineDataSet> dataSets = new ArrayList<>();
         dataSets.add(tempSet);
         dataSets.add(humiditySet);
@@ -208,11 +305,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 检查蓝牙状态和权限
+     * 检查蓝牙状态和权限（原有逻辑保留）
      */
     private void checkBluetoothAndPermissions() {
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-        // 检查蓝牙是否可用
         if (bluetoothAdapter == null) {
             Toast.makeText(this, "手机不支持蓝牙", Toast.LENGTH_LONG).show();
             finish();
@@ -224,7 +320,6 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // 动态申请权限（Android 6.0+）
         String[] permissions;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             permissions = new String[]{
@@ -241,7 +336,7 @@ public class MainActivity extends AppCompatActivity {
 
         boolean needRequest = false;
         for (String perm : permissions) {
-            if (ActivityCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
                 needRequest = true;
                 break;
             }
@@ -249,13 +344,12 @@ public class MainActivity extends AppCompatActivity {
         if (needRequest) {
             ActivityCompat.requestPermissions(this, permissions, PERMISSION_REQUEST_CODE);
         } else {
-            // 权限已授予，跳转到设备列表页面
             startDeviceListActivity();
         }
     }
 
     /**
-     * 跳转到设备选择页面
+     * 跳转到设备选择页面（原有逻辑保留）
      */
     private void startDeviceListActivity() {
         Intent intent = new Intent(this, DeviceListActivity.class);
@@ -263,13 +357,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 设备选择页面返回结果处理
+     * 结果处理（原有逻辑保留）
      */
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
         if (requestCode == REQUEST_DEVICE_LIST && resultCode == RESULT_OK) {
-            // 获取选中设备的MAC地址
             if (data != null) {
                 deviceMac = data.getStringExtra("DEVICE_MAC");
                 if (deviceMac == null || deviceMac.isEmpty()) {
@@ -277,22 +371,29 @@ public class MainActivity extends AppCompatActivity {
                     tvStatus.setTextColor(0xFFFF4444);
                     return;
                 }
-                // 连接蓝牙模块
                 connectBluetoothModule(deviceMac);
             }
-        } else {
+        }
+        else if (requestCode == PICK_IMAGE_FROM_ALBUM && resultCode == RESULT_OK && data != null) {
+            Uri selectedImageUri = data.getData();
+            if (selectedImageUri != null) {
+                handleSelectedImage(selectedImageUri);
+            } else {
+                Toast.makeText(this, "未选择图片", Toast.LENGTH_SHORT).show();
+            }
+        }
+        else if (requestCode == REQUEST_DEVICE_LIST) {
             tvStatus.setText("未选择蓝牙设备");
             tvStatus.setTextColor(0xFFFF4444);
         }
     }
 
     /**
-     * 连接蓝牙从模块（linvor）
+     * 连接蓝牙模块（原有逻辑保留）
      */
     private void connectBluetoothModule(String macAddress) {
         new Thread(() -> {
             try {
-                // 获取蓝牙设备（通过MAC地址）
                 BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
                 if (device == null) {
                     handler.post(() -> {
@@ -302,27 +403,22 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 申请连接权限（Android 12+）
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
                     return;
                 }
 
-                // 建立SPP连接
                 bluetoothSocket = device.createRfcommSocketToServiceRecord(UUID_SPP);
-                // 关闭扫描（避免干扰连接）
                 if (bluetoothAdapter.isDiscovering()) {
                     bluetoothAdapter.cancelDiscovery();
                 }
                 bluetoothSocket.connect();
 
-                // 连接成功，获取输入流
                 inputStream = bluetoothSocket.getInputStream();
                 handler.post(() -> {
                     tvStatus.setText("已连接linvor模块：" + device.getName() + "（" + macAddress + "）");
                     tvStatus.setTextColor(0xFF4CAF50);
                 });
 
-                // 循环读取数据
                 readBluetoothData();
 
             } catch (IOException e) {
@@ -342,7 +438,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 读取蓝牙模块数据
+     * 读取蓝牙数据（原有逻辑保留）
      */
     private void readBluetoothData() {
         new Thread(() -> {
@@ -350,19 +446,15 @@ public class MainActivity extends AppCompatActivity {
             int bytesRead;
             while (bluetoothSocket != null && bluetoothSocket.isConnected()) {
                 try {
-                    // 读取字节数据
                     bytesRead = inputStream.read(bufferByte);
                     if (bytesRead > 0) {
-                        // 字节转十六进制字符串
                         for (int i = 0; i < bytesRead; i++) {
                             String hex = String.format("%02X", bufferByte[i]);
                             buffer.add(hex);
                         }
 
-                        // 解析数据帧
                         parseDataFrame();
 
-                        // 限制缓冲区大小
                         if (buffer.size() > 100) {
                             buffer = buffer.subList(buffer.size() - 50, buffer.size());
                         }
@@ -378,11 +470,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 解析温湿度数据帧（复刻Python逻辑）
+     * 解析温湿度数据（原有逻辑保留）
      */
     private void parseDataFrame() {
         while (buffer.size() >= 9) {
-            // 查找帧头 BB FF 06 00 03
             int frameStart = -1;
             for (int i = 0; i <= buffer.size() - 5; i++) {
                 if (buffer.get(i).equals("BB") &&
@@ -400,12 +491,10 @@ public class MainActivity extends AppCompatActivity {
                 continue;
             }
 
-            // 提取完整帧
             List<String> frame = buffer.subList(frameStart, frameStart + 9);
             buffer = buffer.subList(frameStart + 9, buffer.size());
 
             try {
-                // 解析字节
                 int humiLow = Integer.parseInt(frame.get(5), 16);
                 int humiHigh = Integer.parseInt(frame.get(6), 16);
                 int tempLow = Integer.parseInt(frame.get(7), 16);
@@ -414,40 +503,32 @@ public class MainActivity extends AppCompatActivity {
                 int humiRaw = (humiHigh << 8) | humiLow;
                 int tempRaw = (tempHigh << 8) | tempLow;
 
-                // 温湿度计算公式
                 double temperature = tempRaw * 0.01 - 42.0;
                 double humidityLinear = -4.0 + 0.0405 * humiRaw - 2.8e-6 * (humiRaw * humiRaw);
                 double humidity = humidityLinear + (temperature - 25.0) * (0.01 + 0.00008 * humiRaw);
 
-                // 范围限制+四舍五入
                 double finalTemp = Math.max(-40.0, Math.min(123.8, temperature));
                 finalTemp = Math.round(finalTemp * 10) / 10.0;
 
                 double finalHumi = Math.max(0.0, Math.min(100.0, humidity));
                 finalHumi = Math.round(finalHumi * 10) / 10.0;
 
-                // 更新UI和图表
                 double finalTempFinal = finalTemp;
                 double finalHumiFinal = finalHumi;
                 handler.post(() -> {
-                    // 显示数值
                     tvTemp.setText("温度：" + finalTempFinal + " ℃");
                     tvHumidity.setText("湿度：" + finalHumiFinal + " %");
 
-                    // 更新曲线
                     tempEntries.add(new Entry(xValue, (float) finalTempFinal));
                     humidityEntries.add(new Entry(xValue, (float) finalHumiFinal));
 
-                    // 限制数据点数量
                     if (tempEntries.size() > MAX_POINTS) {
                         tempEntries.remove(0);
                         humidityEntries.remove(0);
-                        // 让X轴跟随最新数据滚动
                         chart.getXAxis().setAxisMinimum(xValue - MAX_POINTS + 1);
                         chart.getXAxis().setAxisMaximum(xValue + 1);
                     }
 
-                    // 刷新图表
                     LineData data = chart.getData();
                     if (data != null) {
                         ((LineDataSet) data.getDataSetByIndex(0)).setValues(tempEntries);
@@ -469,11 +550,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 权限申请回调
+     * 权限申请回调（修复：完善存储权限处理）
      */
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        // 蓝牙权限
         if (requestCode == PERMISSION_REQUEST_CODE) {
             boolean allGranted = true;
             for (int result : grantResults) {
@@ -489,17 +572,63 @@ public class MainActivity extends AppCompatActivity {
                 finish();
             }
         }
-        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+        // 相机权限
+        else if (requestCode == REQUEST_CAMERA_PERMISSION) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                cameraUtils.startCamera(previewView);
+                Toast.makeText(this, "相机权限已授予，可正常拍照", Toast.LENGTH_SHORT).show();
+                // 重新初始化相机
+                if (cameraUtils != null) {
+                    new Handler().postDelayed(() -> {
+                        if (!cameraUtils.isCameraReady()) {
+                            Toast.makeText(this, "相机正在重新初始化...", Toast.LENGTH_SHORT).show();
+                        }
+                    }, 500);
+                }
             } else {
-                Toast.makeText(this, "需要相机权限才能使用拍照功能", Toast.LENGTH_SHORT).show();
+                // 引导用户手动开启权限
+                new AlertDialog.Builder(this)
+                        .setTitle("相机权限被拒绝")
+                        .setMessage("拍照功能需要相机权限，请前往设置开启")
+                        .setPositiveButton("去设置", (dialog, which) -> {
+                            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            Uri uri = Uri.fromParts("package", getPackageName(), null);
+                            intent.setData(uri);
+                            startActivity(intent);
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+        }
+        // 存储权限
+        else if (requestCode == REQUEST_STORAGE_PERMISSION) {
+            boolean allGranted = true;
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    allGranted = false;
+                    break;
+                }
+            }
+            if (allGranted) {
+                Toast.makeText(this, "存储权限已授予，可访问相册", Toast.LENGTH_SHORT).show();
+            } else {
+                // 引导用户手动开启权限
+                new AlertDialog.Builder(this)
+                        .setTitle("存储权限被拒绝")
+                        .setMessage("访问相册和保存照片需要存储权限，请前往设置开启")
+                        .setPositiveButton("去设置", (dialog, which) -> {
+                            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            Uri uri = Uri.fromParts("package", getPackageName(), null);
+                            intent.setData(uri);
+                            startActivity(intent);
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
             }
         }
     }
 
     /**
-     * 关闭蓝牙连接
+     * 释放资源（原有逻辑保留）
      */
     @Override
     protected void onDestroy() {
