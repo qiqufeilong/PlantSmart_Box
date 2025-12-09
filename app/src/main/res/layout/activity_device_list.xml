@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <!-- 扫描提示文本（ID：tv_scanning_tip） -->
+    <TextView
+        android:id="@+id/tv_scanning_tip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="正在扫描蓝牙设备..."
+        android:textSize="16sp"
+        android:layout_marginBottom="16dp"/>
+
+    <!-- 设备列表（ID：lv_devices） -->
+    <ListView
+        android:id="@+id/lv_devices"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+
+</LinearLayout>

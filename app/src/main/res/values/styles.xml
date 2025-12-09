@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 创建Manifest中引用的自定义主题 -->
+    <style name="Theme.BluetoothTempPerception" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <!-- 可自定义主题属性，如颜色、字体等 -->
+        <item name="colorPrimary">#6200EE</item>
+        <item name="colorPrimaryVariant">#3700B3</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+    </style>
+</resources>
